@@ -1,4 +1,5 @@
 require("dotenv").config();
+const notificationRoutes = require("./routes/notification.routes");
 const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");
@@ -25,6 +26,7 @@ app.use("/api/employees", employeeRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/timeoff", timeoffRoutes);
 app.use("/api/salary", salaryRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 app.get("/api/health", (req, res) => res.json({ status: "ok", service: "dayflow-hrms-api" }));
 

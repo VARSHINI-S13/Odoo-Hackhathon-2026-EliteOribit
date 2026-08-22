@@ -119,6 +119,19 @@ const Api = {
       body: { type, allocatedDays },
     });
   },
+    // ---- Notifications ----
+  listNotifications(unreadOnly) {
+    return this.request(`/notifications${unreadOnly ? "?unreadOnly=true" : ""}`);
+  },
+  markNotificationRead(id) {
+    return this.request(`/notifications/${id}/read`, { method: "PATCH" });
+  },
+  markAllNotificationsRead() {
+    return this.request("/notifications/read-all", { method: "PATCH" });
+  },
+  deleteNotification(id) {
+    return this.request(`/notifications/${id}`, { method: "DELETE" });
+  },
 
   // ---- Salary ----
   getSalary(userId) {

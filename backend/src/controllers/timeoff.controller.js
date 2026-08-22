@@ -1,3 +1,10 @@
+const { notifyUser, notifyAdmins } = require("../utils/notify");
+
+const TYPE_LABELS = {
+  PaidTimeOff: "Paid Time Off",
+  SickLeave: "Sick Leave",
+  Unpaid: "Unpaid Leave",
+};
 const { TimeOffBalance, TimeOffRequest } = require("../models/TimeOff");
 const User = require("../models/User");
 
@@ -93,6 +100,16 @@ async function decideRequest(req, res) {
   request.status = status;
   request.adminComment = adminComment || "";
   await request.save();
+    // Notify all Admins/HR in the company so they see it in their bell + approval queue
+  const requester = await User.findById(req.user.id);
+  await notifyAdmins({
+    companyCode: requester.companyCode,
+    type: "LeaveRequested",
+    title: "New time off request",
+    message: `${requester.firstName} ${requester.lastName} requested ${TYPE_LABELS[type]} (${startDate} to ${endDate}).`,
+    link: "timeoff.html",
+    relatedId: request._id,
+  });
 
   // Deduct from balance only on approval, and only for non-unpaid types
   if (status === "Approved" && request.type !== "Unpaid") {
@@ -106,6 +123,17 @@ async function decideRequest(req, res) {
 
   res.json({ message: `Request ${status.toLowerCase()}.`, request });
 }
+  // Notify the employee of the decision
+  await notifyUser({
+    userId: request.userId,
+    type: status === "Approved" ? "LeaveApproved" : "LeaveRejected",
+    title: `Time off ${status.toLowerCase()}`,
+    message: `Your ${TYPE_LABELS[request.type]} request (${request.startDate} to ${request.endDate}) was ${status.toLowerCase()}.${
+      adminComment ? ` Comment: ${adminComment}` : ""
+    }`,
+    link: "timeoff.html",
+    relatedId: request._id,
+  });
 
 // PATCH /api/timeoff/allocation/:userId (Admin sets/updates balances)
 async function setAllocation(req, res) {

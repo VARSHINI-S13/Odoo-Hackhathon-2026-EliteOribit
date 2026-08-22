@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dayflow | Attendance</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="navbar-root"></div>
+
+<div class="page">
+  <div class="section-title">Attendance</div>
+  <div class="section-sub" id="pageSub">Your day-wise attendance for the current month.</div>
+
+  <div class="panel">
+    <div class="toolbar">
+      <div id="dateNav" style="display:none;">
+        <button class="btn btn-outline btn-sm" id="prevDay">&larr;</button>
+        <span id="curDateLabel" style="margin:0 10px;"></span>
+        <button class="btn btn-outline btn-sm" id="nextDay">&rarr;</button>
+      </div>
+      <div id="monthPickerWrap">
+        <input type="month" id="monthPicker" class="search-input" />
+      </div>
+    </div>
+
+    <table>
+      <thead id="tableHead"></thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+    <div class="empty-state" id="emptyState" style="display:none;">No attendance records found.</div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/navbar.js"></script>
+<script>
+  requireAuth();
+  const currentUser = Api.getUser();
+  renderNavbar("attendance");
+  const isAdmin = currentUser.role === "Admin";
+
+  const monthPicker = document.getElementById("monthPicker");
+  const monthPickerWrap = document.getElementById("monthPickerWrap");
+  const dateNav = document.getElementById("dateNav");
+  let currentDate = new Date();
+
+  function fmtDate(d) {
+    return d.toISOString().slice(0, 10);
+  }
+  function fmtMonth(d) {
+    return d.toISOString().slice(0, 7);
+  }
+
+  if (isAdmin) {
+    document.getElementById("pageSub").textContent = "Attendance across all employees for the selected day.";
+    monthPickerWrap.style.display = "none";
+    dateNav.style.display = "block";
+    document.getElementById("curDateLabel").textContent = fmtDate(currentDate);
+    loadAdminAttendance();
+
+    document.getElementById("prevDay").addEventListener("click", () => {
+      currentDate.setDate(currentDate.getDate() - 1);
+      document.getElementById("curDateLabel").textContent = fmtDate(currentDate);
+      loadAdminAttendance();
+    });
+    document.getElementById("nextDay").addEventListener("click", () => {
+      currentDate.setDate(currentDate.getDate() + 1);
+      document.getElementById("curDateLabel").textContent = fmtDate(currentDate);
+      loadAdminAttendance();
+    });
+  } else {
+    monthPicker.value = fmtMonth(currentDate);
+    loadMyAttendance();
+    monthPicker.addEventListener("change", loadMyAttendance);
+  }
+
+  async function loadMyAttendance() {
+    document.getElementById("tableHead").innerHTML = `
+      <tr><th>Date</th><th>Check In</th><th>Check Out</th><th>Work Hours</th><th>Extra Hours</th><th>Status</th></tr>
+    `;
+    try {
+      const { records } = await Api.myAttendance(monthPicker.value);
+      renderMyRows(records);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function renderMyRows(records) {
+    const body = document.getElementById("tableBody");
+    const empty = document.getElementById("emptyState");
+    if (records.length === 0) {
+      body.innerHTML = "";
+      empty.style.display = "block";
+      return;
+    }
+    empty.style.display = "none";
+    body.innerHTML = records
+      .map(
+        (r) => `
+      <tr>
+        <td>${r.date}</td>
+        <td>${r.checkIn || "—"}</td>
+        <td>${r.checkOut || "—"}</td>
+        <td>${r.workHours}h</td>
+        <td>${r.extraHours}h</td>
+        <td><span class="badge ${r.status}">${r.status}</span></td>
+      </tr>
+    `
+      )
+      .join("");
+  }
+
+  async function loadAdminAttendance() {
+    document.getElementById("tableHead").innerHTML = `
+      <tr><th>Employee</th><th>Check In</th><th>Check Out</th><th>Work Hours</th><th>Extra Hours</th><th>Status</th></tr>
+    `;
+    try {
+      const { records } = await Api.allAttendance(fmtDate(currentDate));
+      const body = document.getElementById("tableBody");
+      const empty = document.getElementById("emptyState");
+      if (records.length === 0) {
+        body.innerHTML = "";
+        empty.style.display = "block";
+        return;
+      }
+      empty.style.display = "none";
+      body.innerHTML = records
+        .map(
+          (r) => `
+        <tr>
+          <td>${r.userId ? r.userId.firstName + " " + r.userId.lastName : "—"}</td>
+          <td>${r.checkIn || "—"}</td>
+          <td>${r.checkOut || "—"}</td>
+          <td>${r.workHours}h</td>
+          <td>${r.extraHours}h</td>
+          <td><span class="badge ${r.status}">${r.status}</span></td>
+        </tr>
+      `
+        )
+        .join("");
+    } catch (err) {
+      console.error(err);
+    }
+  }
+</script>
+</body>
+</html>

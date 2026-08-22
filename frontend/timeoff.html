@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dayflow | Time Off</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="navbar-root"></div>
+
+<div class="page">
+  <div class="section-title">Time Off</div>
+
+  <!-- EMPLOYEE VIEW -->
+  <div id="employeeView" style="display:none;">
+    <div class="balance-cards" id="balanceCards"></div>
+
+    <div class="toolbar">
+      <div class="section-sub" style="margin:0;">Your time off requests</div>
+      <button class="btn btn-primary" id="requestBtn">+ Request Time Off</button>
+    </div>
+
+    <div class="panel">
+      <table>
+        <thead><tr><th>Type</th><th>Start</th><th>End</th><th>Status</th><th>Admin Comment</th></tr></thead>
+        <tbody id="myRequestsBody"></tbody>
+      </table>
+      <div class="empty-state" id="myEmptyState" style="display:none;">No requests yet.</div>
+    </div>
+  </div>
+
+  <!-- ADMIN VIEW -->
+  <div id="adminView" style="display:none;">
+    <div class="tabs">
+      <button class="active" data-tab="requests">Time Off Requests</button>
+      <button data-tab="allocation">Allocation</button>
+    </div>
+
+    <div id="adminRequestsTab" class="panel">
+      <table>
+        <thead><tr><th>Employee</th><th>Type</th><th>Start</th><th>End</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="allRequestsBody"></tbody>
+      </table>
+      <div class="empty-state" id="allEmptyState" style="display:none;">No requests yet.</div>
+    </div>
+
+    <div id="adminAllocationTab" class="panel" style="display:none;">
+      <div class="section-sub">Set Paid Time Off / Sick Leave allocation per employee.</div>
+      <table>
+        <thead><tr><th>Employee</th><th>Paid Time Off</th><th>Sick Leave</th><th></th></tr></thead>
+        <tbody id="allocationBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Request modal -->
+<div class="modal-overlay" id="requestModal">
+  <div class="modal">
+    <button class="modal-close" id="closeRequestModal">&times;</button>
+    <h2>Time Off Type Request</h2>
+    <form id="requestForm">
+      <div class="field">
+        <label>Time Off Type</label>
+        <select id="reqType">
+          <option value="PaidTimeOff">Paid Time Off</option>
+          <option value="SickLeave">Sick Leave</option>
+          <option value="Unpaid">Unpaid Leave</option>
+        </select>
+      </div>
+      <div class="field"><label>Start Date</label><input type="date" id="reqStart" required /></div>
+      <div class="field"><label>End Date</label><input type="date" id="reqEnd" required /></div>
+      <div class="field"><label>Remarks</label><textarea id="reqRemarks" rows="2"></textarea></div>
+      <div class="field" id="attachmentField" style="display:none;">
+        <label>Attachment (certificate, required for Sick Leave)</label>
+        <input type="file" id="reqAttachment" accept="image/*,.pdf" />
+      </div>
+      <button class="btn btn-primary" type="submit" style="width:100%;">Submit Request</button>
+      <div class="form-msg" id="requestMsg"></div>
+    </form>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/navbar.js"></script>
+<script>
+  requireAuth();
+  const currentUser = Api.getUser();
+  renderNavbar("timeoff");
+  const isAdmin = currentUser.role === "Admin";
+
+  const balanceLabels = { PaidTimeOff: "Paid Time Off", SickLeave: "Sick Leave" };
+
+  if (isAdmin) {
+    document.getElementById("adminView").style.display = "block";
+    loadAllRequests();
+    loadEmployeesForAllocation();
+  } else {
+    document.getElementById("employeeView").style.display = "block";
+    loadBalances();
+    loadMyRequests();
+  }
+
+  // ---- Employee: balances ----
+  async function loadBalances() {
+    const { balances } = await Api.myBalances();
+    document.getElementById("balanceCards").innerHTML = balances
+      .map(
+        (b) => `
+      <div class="balance-card">
+        <div class="num">${b.allocatedDays - b.usedDays}</div>
+        <div class="label">${balanceLabels[b.type]} days available (of ${b.allocatedDays})</div>
+      </div>
+    `
+      )
+      .join("");
+  }
+
+  async function loadMyRequests() {
+    const { requests } = await Api.myTimeOffRequests();
+    const body = document.getElementById("myRequestsBody");
+    const empty = document.getElementById("myEmptyState");
+    if (requests.length === 0) {
+      body.innerHTML = "";
+      empty.style.display = "block";
+      return;
+    }
+    empty.style.display = "none";
+    body.innerHTML = requests
+      .map(
+        (r) => `
+      <tr>
+        <td>${balanceLabels[r.type] || r.type}</td>
+        <td>${r.startDate}</td>
+        <td>${r.endDate}</td>
+        <td><span class="badge ${r.status}">${r.status}</span></td>
+        <td>${r.adminComment || "—"}</td>
+      </tr>
+    `
+      )
+      .join("");
+  }
+
+  // ---- Request modal ----
+  const requestModal = document.getElementById("requestModal");
+  document.getElementById("requestBtn").addEventListener("click", () => requestModal.classList.add("open"));
+  document.getElementById("closeRequestModal").addEventListener("click", () => requestModal.classList.remove("open"));
+
+  document.getElementById("reqType").addEventListener("change", (e) => {
+    document.getElementById("attachmentField").style.display = e.target.value === "SickLeave" ? "block" : "none";
+  });
+
+  document.getElementById("requestForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("requestMsg");
+    msg.textContent = "";
+    msg.className = "form-msg";
+
+    const type = document.getElementById("reqType").value;
+    const fileInput = document.getElementById("reqAttachment");
+
+    async function submit(attachmentData) {
+      try {
+        await Api.createTimeOffRequest({
+          type,
+          startDate: document.getElementById("reqStart").value,
+          endDate: document.getElementById("reqEnd").value,
+          remarks: document.getElementById("reqRemarks").value.trim(),
+          attachment: attachmentData || "",
+        });
+        msg.textContent = "Request submitted.";
+        msg.classList.add("success");
+        loadBalances();
+        loadMyRequests();
+        setTimeout(() => {
+          requestModal.classList.remove("open");
+          e.target.reset();
+          msg.textContent = "";
+        }, 900);
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.classList.add("error");
+      }
+    }
+
+    if (type === "SickLeave" && fileInput.files[0]) {
+      const reader = new FileReader();
+      reader.onload = () => submit(reader.result);
+      reader.readAsDataURL(fileInput.files[0]);
+    } else {
+      submit("");
+    }
+  });
+
+  // ---- Admin: all requests ----
+  async function loadAllRequests() {
+    const { requests } = await Api.allTimeOffRequests();
+    const body = document.getElementById("allRequestsBody");
+    const empty = document.getElementById("allEmptyState");
+    if (requests.length === 0) {
+      body.innerHTML = "";
+      empty.style.display = "block";
+      return;
+    }
+    empty.style.display = "none";
+    body.innerHTML = requests
+      .map(
+        (r) => `
+      <tr>
+        <td>${r.userId ? r.userId.firstName + " " + r.userId.lastName : "—"}</td>
+        <td>${balanceLabels[r.type] || r.type}</td>
+        <td>${r.startDate}</td>
+        <td>${r.endDate}</td>
+        <td><span class="badge ${r.status}">${r.status}</span></td>
+        <td class="row-actions">
+          ${
+            r.status === "Pending"
+              ? `<button class="btn btn-success btn-sm" onclick="decide('${r._id}','Approved')">Approve</button>
+                 <button class="btn btn-danger btn-sm" onclick="decide('${r._id}','Rejected')">Reject</button>`
+              : "—"
+          }
+        </td>
+      </tr>
+    `
+      )
+      .join("");
+  }
+
+  async function decide(id, status) {
+    try {
+      await Api.decideTimeOffRequest(id, status);
+      loadAllRequests();
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  // ---- Admin: allocation tab ----
+  document.querySelectorAll(".tabs button").forEach((btn) => {
+    if (!btn.dataset.tab) return;
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tabs button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("adminRequestsTab").style.display = btn.dataset.tab === "requests" ? "block" : "none";
+      document.getElementById("adminAllocationTab").style.display = btn.dataset.tab === "allocation" ? "block" : "none";
+    });
+  });
+
+  async function loadEmployeesForAllocation() {
+    const { employees } = await Api.listEmployees();
+    const body = document.getElementById("allocationBody");
+    body.innerHTML = employees
+      .map(
+        (emp) => `
+      <tr>
+        <td>${emp.firstName} ${emp.lastName}</td>
+        <td><input type="number" class="search-input" style="width:80px;" id="ptoAlloc_${emp._id}" placeholder="24" /></td>
+        <td><input type="number" class="search-input" style="width:80px;" id="sickAlloc_${emp._id}" placeholder="7" /></td>
+        <td><button class="btn btn-outline btn-sm" onclick="saveAllocation('${emp._id}')">Save</button></td>
+      </tr>
+    `
+      )
+      .join("");
+  }
+
+  async function saveAllocation(userId) {
+    const pto = document.getElementById(`ptoAlloc_${userId}`).value;
+    const sick = document.getElementById(`sickAlloc_${userId}`).value;
+    try {
+      if (pto) await Api.setAllocation(userId, "PaidTimeOff", parseFloat(pto));
+      if (sick) await Api.setAllocation(userId, "SickLeave", parseFloat(sick));
+      alert("Allocation saved.");
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+</script>
+</body>
+</html>

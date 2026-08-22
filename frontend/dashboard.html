@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dayflow | Employees</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="navbar-root"></div>
+
+<div class="page">
+  <div class="toolbar">
+    <div>
+      <div class="section-title">Employees</div>
+      <div class="section-sub">Click a card to view an employee's profile.</div>
+    </div>
+    <div style="display:flex; gap:10px;">
+      <input class="search-input" id="searchInput" placeholder="Search employees..." />
+      <button class="btn btn-primary" id="addEmployeeBtn" style="display:none;">+ Add Employee</button>
+    </div>
+  </div>
+
+  <div class="cards-grid" id="cardsGrid"></div>
+  <div class="empty-state" id="emptyState" style="display:none;">No employees found.</div>
+</div>
+
+<!-- Check-in / Check-out floating widget -->
+<div class="checkin-widget">
+  <div class="time" id="clockTime">--:--</div>
+  <button class="btn btn-success" style="width:100%; margin-bottom:6px;" id="checkInBtn">Check In</button>
+  <button class="btn btn-danger" style="width:100%;" id="checkOutBtn">Check Out</button>
+</div>
+
+<!-- Add Employee Modal (Admin only) -->
+<div class="modal-overlay" id="addEmpModal">
+  <div class="modal">
+    <button class="modal-close" id="closeAddEmp">&times;</button>
+    <h2>Add New Employee</h2>
+    <form id="addEmpForm">
+      <div class="field"><label>First Name</label><input type="text" id="neFirst" required /></div>
+      <div class="field"><label>Last Name</label><input type="text" id="neLast" required /></div>
+      <div class="field"><label>Email</label><input type="email" id="neEmail" required /></div>
+      <div class="field"><label>Phone</label><input type="text" id="nePhone" /></div>
+      <div class="field">
+        <label>Role</label>
+        <select id="neRole"><option value="Employee">Employee</option><option value="Admin">Admin / HR</option></select>
+      </div>
+      <div class="field"><label>Department</label><input type="text" id="neDept" /></div>
+      <div class="field"><label>Job Title</label><input type="text" id="neJob" /></div>
+      <button class="btn btn-primary" type="submit" style="width:100%;">Create Employee</button>
+      <div class="form-msg" id="addEmpMsg"></div>
+    </form>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/navbar.js"></script>
+<script>
+  requireAuth();
+  const currentUser = Api.getUser();
+  renderNavbar("dashboard");
+
+  if (currentUser.role === "Admin") {
+    document.getElementById("addEmployeeBtn").style.display = "inline-block";
+  }
+
+  let allEmployees = [];
+
+  function statusLabel(s) {
+    return s || "Absent";
+  }
+
+  function renderCards(list) {
+    const grid = document.getElementById("cardsGrid");
+    const empty = document.getElementById("emptyState");
+    if (list.length === 0) {
+      grid.innerHTML = "";
+      empty.style.display = "block";
+      return;
+    }
+    empty.style.display = "none";
+    grid.innerHTML = list
+      .map(
+        (emp) => `
+      <div class="emp-card" data-id="${emp._id}">
+        <span class="dot status-dot ${statusLabel(emp.status)}" title="${statusLabel(emp.status)}"></span>
+        <div class="pic">${emp.profilePic ? `<img src="${emp.profilePic}" />` : initials(emp.firstName, emp.lastName)}</div>
+        <div class="name">${emp.firstName} ${emp.lastName}</div>
+        <div class="role">${emp.jobTitle || emp.role} ${emp.department ? "· " + emp.department : ""}</div>
+      </div>
+    `
+      )
+      .join("");
+
+    document.querySelectorAll(".emp-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        window.location.href = `profile.html?id=${card.dataset.id}`;
+      });
+    });
+  }
+
+  async function loadEmployees() {
+    try {
+      const { employees } = await Api.listEmployees();
+      allEmployees = employees;
+      renderCards(allEmployees);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  loadEmployees();
+
+  document.getElementById("searchInput").addEventListener("input", (e) => {
+    const q = e.target.value.toLowerCase();
+    renderCards(
+      allEmployees.filter(
+        (emp) =>
+          `${emp.firstName} ${emp.lastName}`.toLowerCase().includes(q) ||
+          (emp.department || "").toLowerCase().includes(q) ||
+          (emp.jobTitle || "").toLowerCase().includes(q)
+      )
+    );
+  });
+
+  // ---- Clock ----
+  function tickClock() {
+    document.getElementById("clockTime").textContent = new Date().toLocaleTimeString();
+  }
+  tickClock();
+  setInterval(tickClock, 1000);
+
+  // ---- Check-in / Check-out ----
+  document.getElementById("checkInBtn").addEventListener("click", async () => {
+    try {
+      await Api.checkIn();
+      const dot = document.getElementById("navStatusDot");
+      if (dot) dot.className = "status-dot Present";
+      currentUser.status = "Present";
+      Api.setUser(currentUser);
+      loadEmployees();
+      alert("Checked in successfully.");
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById("checkOutBtn").addEventListener("click", async () => {
+    try {
+      const { record } = await Api.checkOut();
+      alert(`Checked out. Work hours: ${record.workHours}h, Extra: ${record.extraHours}h`);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  // ---- Add employee modal (Admin) ----
+  const addEmpModal = document.getElementById("addEmpModal");
+  document.getElementById("addEmployeeBtn").addEventListener("click", () => addEmpModal.classList.add("open"));
+  document.getElementById("closeAddEmp").addEventListener("click", () => addEmpModal.classList.remove("open"));
+
+  document.getElementById("addEmpForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("addEmpMsg");
+    msg.textContent = "";
+    msg.className = "form-msg";
+    try {
+      const payload = {
+        firstName: document.getElementById("neFirst").value.trim(),
+        lastName: document.getElementById("neLast").value.trim(),
+        email: document.getElementById("neEmail").value.trim(),
+        phone: document.getElementById("nePhone").value.trim(),
+        role: document.getElementById("neRole").value,
+        department: document.getElementById("neDept").value.trim(),
+        jobTitle: document.getElementById("neJob").value.trim(),
+      };
+      const { loginId, tempPassword } = await Api.createEmployee(payload);
+      msg.textContent = `Created! Login ID: ${loginId} | Temp Password: ${tempPassword} (share securely)`;
+      msg.classList.add("success");
+      loadEmployees();
+      e.target.reset();
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.classList.add("error");
+    }
+  });
+</script>
+</body>
+</html>

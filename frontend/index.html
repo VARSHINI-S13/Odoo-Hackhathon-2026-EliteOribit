@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dayflow | Sign In</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="auth-wrap">
+  <div class="auth-card">
+    <h1>Dayflow</h1>
+    <div class="sub">Every workday, perfectly aligned.</div>
+
+    <div class="auth-toggle">
+      <button id="tabSignIn" class="active">Sign In</button>
+      <button id="tabSignUp">Sign Up (New Company)</button>
+    </div>
+
+    <!-- SIGN IN FORM -->
+    <form id="signInForm">
+      <div class="field">
+        <label>Login ID / Email</label>
+        <input type="text" id="siIdentifier" placeholder="e.g. 0C3D3C0A220001 or you@company.com" required />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="siPassword" required />
+      </div>
+      <button class="btn btn-primary" type="submit">Sign In</button>
+      <div class="form-msg" id="siMsg"></div>
+    </form>
+
+    <!-- SIGN UP FORM (company + first admin) -->
+    <form id="signUpForm" style="display:none;">
+      <div class="field">
+        <label>Company Name</label>
+        <input type="text" id="suCompany" required />
+      </div>
+      <div class="field">
+        <label>Your First Name</label>
+        <input type="text" id="suFirst" required />
+      </div>
+      <div class="field">
+        <label>Your Last Name</label>
+        <input type="text" id="suLast" required />
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="suEmail" required />
+      </div>
+      <div class="field">
+        <label>Phone</label>
+        <input type="text" id="suPhone" />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="suPassword" required />
+      </div>
+      <div class="field">
+        <label>Confirm Password</label>
+        <input type="password" id="suConfirm" required />
+      </div>
+      <button class="btn btn-primary" type="submit">Sign Up</button>
+      <div class="form-msg" id="suMsg"></div>
+    </form>
+
+    <div class="auth-footer">
+      This screen creates your <strong>company account + first Admin</strong>.
+      Employees are added later by an Admin from the dashboard.
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  const tabSignIn = document.getElementById("tabSignIn");
+  const tabSignUp = document.getElementById("tabSignUp");
+  const signInForm = document.getElementById("signInForm");
+  const signUpForm = document.getElementById("signUpForm");
+
+  tabSignIn.onclick = () => {
+    tabSignIn.classList.add("active");
+    tabSignUp.classList.remove("active");
+    signInForm.style.display = "block";
+    signUpForm.style.display = "none";
+  };
+  tabSignUp.onclick = () => {
+    tabSignUp.classList.add("active");
+    tabSignIn.classList.remove("active");
+    signUpForm.style.display = "block";
+    signInForm.style.display = "none";
+  };
+
+  // If already logged in, go straight to dashboard
+  if (Api.getToken()) window.location.href = "dashboard.html";
+
+  signInForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("siMsg");
+    msg.textContent = "";
+    msg.className = "form-msg";
+    try {
+      const identifier = document.getElementById("siIdentifier").value.trim();
+      const password = document.getElementById("siPassword").value;
+      const { token, user } = await Api.login(identifier, password);
+      Api.setToken(token);
+      Api.setUser(user);
+      window.location.href = "dashboard.html";
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.classList.add("error");
+    }
+  });
+
+  signUpForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("suMsg");
+    msg.textContent = "";
+    msg.className = "form-msg";
+
+    const password = document.getElementById("suPassword").value;
+    const confirm = document.getElementById("suConfirm").value;
+    if (password !== confirm) {
+      msg.textContent = "Passwords do not match.";
+      msg.classList.add("error");
+      return;
+    }
+
+    try {
+      const payload = {
+        companyName: document.getElementById("suCompany").value.trim(),
+        firstName: document.getElementById("suFirst").value.trim(),
+        lastName: document.getElementById("suLast").value.trim(),
+        email: document.getElementById("suEmail").value.trim(),
+        phone: document.getElementById("suPhone").value.trim(),
+        password,
+      };
+      const { token, user } = await Api.registerCompany(payload);
+      Api.setToken(token);
+      Api.setUser(user);
+      msg.textContent = `Account created! Your Login ID is ${user.loginId}. Redirecting...`;
+      msg.classList.add("success");
+      setTimeout(() => (window.location.href = "dashboard.html"), 1500);
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.classList.add("error");
+    }
+  });
+</script>
+</body>
+</html>

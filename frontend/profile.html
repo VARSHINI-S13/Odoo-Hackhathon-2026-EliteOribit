@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dayflow | Profile</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div id="navbar-root"></div>
+
+<div class="page">
+  <div id="readonlyNote" class="readonly-note" style="display:none;">
+    Viewing this profile in read-only mode.
+  </div>
+
+  <div class="profile-header">
+    <div class="pic" id="profilePic"></div>
+    <div>
+      <div class="section-title" id="profileName">Loading...</div>
+      <div class="section-sub" id="profileMeta"></div>
+    </div>
+  </div>
+
+  <div class="tabs" id="profileTabs">
+    <button class="active" data-tab="private">Private Info</button>
+    <button data-tab="salary" id="salaryTabBtn" style="display:none;">Salary Info</button>
+    <button data-tab="security" id="securityTabBtn" style="display:none;">Security</button>
+  </div>
+
+  <!-- PRIVATE INFO TAB -->
+  <div class="panel" id="tabPrivate">
+    <form id="privateForm">
+      <div class="profile-grid">
+        <div class="field"><label>First Name</label><input type="text" id="fFirst" disabled /></div>
+        <div class="field"><label>Last Name</label><input type="text" id="fLast" disabled /></div>
+        <div class="field"><label>Login ID</label><input type="text" id="fLoginId" disabled /></div>
+        <div class="field"><label>Email</label><input type="text" id="fEmail" disabled /></div>
+        <div class="field"><label>Phone</label><input type="text" id="fPhone" /></div>
+        <div class="field"><label>Department</label><input type="text" id="fDept" disabled /></div>
+        <div class="field"><label>Job Title</label><input type="text" id="fJob" disabled /></div>
+        <div class="field"><label>Manager</label><input type="text" id="fManager" disabled /></div>
+        <div class="field full"><label>Address</label><input type="text" id="fAddress" /></div>
+        <div class="field full"><label>About</label><textarea id="fAbout" rows="3"></textarea></div>
+        <div class="field full"><label>Skills (comma separated)</label><input type="text" id="fSkills" /></div>
+        <div class="field full"><label>Interests (comma separated)</label><input type="text" id="fInterests" /></div>
+        <div class="field full"><label>Certifications (comma separated)</label><input type="text" id="fCerts" /></div>
+      </div>
+      <button class="btn btn-primary" type="submit" id="saveProfileBtn" style="margin-top:10px;">Save Changes</button>
+      <div class="form-msg" id="profileMsg"></div>
+    </form>
+  </div>
+
+  <!-- SALARY INFO TAB (Admin only, and only when viewing as Admin) -->
+  <div class="panel" id="tabSalary" style="display:none;">
+    <h3 style="margin-top:0;">Salary Structure</h3>
+    <div class="field" style="max-width:220px;">
+      <label>Month Wage (₹)</label>
+      <input type="number" id="salMonthWage" />
+    </div>
+
+    <h4>Salary Components</h4>
+    <div id="componentsList"></div>
+    <button class="btn btn-outline btn-sm" type="button" id="addComponentBtn">+ Add Component</button>
+
+    <h4>Deductions</h4>
+    <div class="profile-grid">
+      <div class="field"><label>PF Type</label>
+        <select id="pfType"><option value="Percentage">Percentage</option><option value="Fixed">Fixed</option></select>
+      </div>
+      <div class="field"><label>PF Value</label><input type="number" id="pfValue" /></div>
+      <div class="field"><label>Professional Tax Type</label>
+        <select id="ptType"><option value="Fixed">Fixed</option><option value="Percentage">Percentage</option></select>
+      </div>
+      <div class="field"><label>Professional Tax Value</label><input type="number" id="ptValue" /></div>
+    </div>
+
+    <button class="btn btn-primary" id="saveSalaryBtn" style="margin-top:10px;">Save & Calculate</button>
+    <div class="form-msg" id="salaryMsg"></div>
+
+    <div id="salaryBreakdown" style="margin-top:20px;"></div>
+  </div>
+
+  <!-- SECURITY TAB (own profile only) -->
+  <div class="panel" id="tabSecurity" style="display:none;">
+    <h3 style="margin-top:0;">Change Password</h3>
+    <form id="pwForm" style="max-width:340px;">
+      <div class="field"><label>Current Password</label><input type="password" id="curPw" required /></div>
+      <div class="field"><label>New Password</label><input type="password" id="newPw" required /></div>
+      <button class="btn btn-primary" type="submit">Update Password</button>
+      <div class="form-msg" id="pwMsg"></div>
+    </form>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/navbar.js"></script>
+<script>
+  requireAuth();
+  const currentUser = Api.getUser();
+  renderNavbar("dashboard");
+
+  const params = new URLSearchParams(window.location.search);
+  const profileId = params.get("id") || currentUser._id || currentUser.id;
+  const isOwnProfile = profileId === (currentUser._id || currentUser.id);
+  const isAdmin = currentUser.role === "Admin";
+
+  let employeeData = null;
+
+  async function loadProfile() {
+    try {
+      const { employee, canSeeSalary } = await Api.getEmployee(profileId);
+      employeeData = employee;
+      renderProfile(employee, canSeeSalary);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  function renderProfile(emp, canSeeSalary) {
+    document.getElementById("profileName").textContent = `${emp.firstName} ${emp.lastName}`;
+    document.getElementById("profileMeta").textContent = `${emp.role} · ${emp.jobTitle || "—"} · ${emp.department || "—"}`;
+    document.getElementById("profilePic").innerHTML = emp.profilePic
+      ? `<img src="${emp.profilePic}" />`
+      : initials(emp.firstName, emp.lastName);
+
+    document.getElementById("fFirst").value = emp.firstName || "";
+    document.getElementById("fLast").value = emp.lastName || "";
+    document.getElementById("fLoginId").value = emp.loginId || "";
+    document.getElementById("fEmail").value = emp.email || "";
+    document.getElementById("fPhone").value = emp.phone || "";
+    document.getElementById("fDept").value = emp.department || "";
+    document.getElementById("fJob").value = emp.jobTitle || "";
+    document.getElementById("fManager").value = emp.manager || "";
+    document.getElementById("fAddress").value = emp.address || "";
+    document.getElementById("fAbout").value = emp.about || "";
+    document.getElementById("fSkills").value = (emp.skills || []).join(", ");
+    document.getElementById("fInterests").value = (emp.interests || []).join(", ");
+    document.getElementById("fCerts").value = (emp.certifications || []).join(", ");
+
+    const editableIds = ["fPhone", "fAddress", "fAbout", "fSkills", "fInterests", "fCerts"];
+    const adminEditableExtra = ["fFirst", "fLast", "fDept", "fJob", "fManager"];
+
+    if (isOwnProfile) {
+      editableIds.forEach((id) => (document.getElementById(id).disabled = false));
+      document.getElementById("readonlyNote").style.display = "none";
+      document.getElementById("saveProfileBtn").style.display = "inline-block";
+    } else if (isAdmin) {
+      // Admin editing another employee: everything editable
+      [...editableIds, ...adminEditableExtra].forEach((id) => (document.getElementById(id).disabled = false));
+      document.getElementById("readonlyNote").style.display = "block";
+      document.getElementById("readonlyNote").textContent =
+        "You're viewing this employee as Admin. You can edit their details below.";
+      document.getElementById("saveProfileBtn").style.display = "inline-block";
+    } else {
+      // Viewing someone else's profile as a non-admin: fully view-only
+      document.getElementById("readonlyNote").style.display = "block";
+      document.getElementById("saveProfileBtn").style.display = "none";
+    }
+
+    // Salary tab: Admin only
+    if (isAdmin && canSeeSalary) {
+      document.getElementById("salaryTabBtn").style.display = "inline-block";
+      loadSalary();
+    }
+
+    // Security tab: own profile only
+    if (isOwnProfile) {
+      document.getElementById("securityTabBtn").style.display = "inline-block";
+    }
+  }
+
+  // ---- Tabs ----
+  document.querySelectorAll("#profileTabs button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#profileTabs button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tabPrivate").style.display = "none";
+      document.getElementById("tabSalary").style.display = "none";
+      document.getElementById("tabSecurity").style.display = "none";
+      document.getElementById(`tab${btn.dataset.tab.charAt(0).toUpperCase() + btn.dataset.tab.slice(1)}`).style.display = "block";
+    });
+  });
+
+  // ---- Save private info ----
+  document.getElementById("privateForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("profileMsg");
+    msg.textContent = "";
+    msg.className = "form-msg";
+
+    const payload = {
+      phone: document.getElementById("fPhone").value.trim(),
+      address: document.getElementById("fAddress").value.trim(),
+      about: document.getElementById("fAbout").value.trim(),
+      skills: document.getElementById("fSkills").value.split(",").map((s) => s.trim()).filter(Boolean),
+      interests: document.getElementById("fInterests").value.split(",").map((s) => s.trim()).filter(Boolean),
+      certifications: document.getElementById("fCerts").value.split(",").map((s) => s.trim()).filter(Boolean),
+    };
+
+    try {
+      if (isOwnProfile) {
+        await Api.updateMyProfile(payload);
+      } else if (isAdmin) {
+        payload.firstName = document.getElementById("fFirst").value.trim();
+        payload.lastName = document.getElementById("fLast").value.trim();
+        payload.department = document.getElementById("fDept").value.trim();
+        payload.jobTitle = document.getElementById("fJob").value.trim();
+        payload.manager = document.getElementById("fManager").value.trim();
+        await Api.updateEmployee(profileId, payload);
+      }
+      msg.textContent = "Profile saved.";
+      msg.classList.add("success");
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.classList.add("error");
+    }
+  });
+
+  // ---- Salary tab logic ----
+  let componentIdCounter = 0;
+  function addComponentRow(comp = { name: "", type: "Percentage", value: "", basedOn: "wage" }) {
+    componentIdCounter++;
+    const id = `comp_${componentIdCounter}`;
+    const div = document.createElement("div");
+    div.className = "component-row";
+    div.id = id;
+    div.innerHTML = `
+      <input type="text" placeholder="Component name" class="c-name" value="${comp.name}" />
+      <select class="c-type">
+        <option value="Percentage" ${comp.type === "Percentage" ? "selected" : ""}>Percentage</option>
+        <option value="Fixed" ${comp.type === "Fixed" ? "selected" : ""}>Fixed</option>
+      </select>
+      <input type="number" placeholder="Value" class="c-value" value="${comp.value}" />
+      <input type="text" placeholder="Based on (wage or component name)" class="c-basedon" value="${comp.basedOn || "wage"}" />
+    `;
+    document.getElementById("componentsList").appendChild(div);
+  }
+
+  document.getElementById("addComponentBtn").addEventListener("click", () => addComponentRow());
+
+  async function loadSalary() {
+    try {
+      const { structure, breakdown } = await Api.getSalary(profileId);
+      document.getElementById("componentsList").innerHTML = "";
+      if (structure) {
+        document.getElementById("salMonthWage").value = structure.monthWage;
+        (structure.components || []).forEach((c) => addComponentRow(c));
+        if (structure.pf) {
+          document.getElementById("pfType").value = structure.pf.type;
+          document.getElementById("pfValue").value = structure.pf.value;
+        }
+        if (structure.professionalTax) {
+          document.getElementById("ptType").value = structure.professionalTax.type;
+          document.getElementById("ptValue").value = structure.professionalTax.value;
+        }
+        if (breakdown) renderBreakdown(breakdown);
+      } else {
+        // Default starter components matching the wireframe example
+        addComponentRow({ name: "Basic Salary", type: "Percentage", value: 50, basedOn: "wage" });
+        addComponentRow({ name: "House Rent Allowance", type: "Percentage", value: 50, basedOn: "Basic Salary" });
+        addComponentRow({ name: "Standard Allowance", type: "Fixed", value: 0, basedOn: "wage" });
+        addComponentRow({ name: "Performance Bonus", type: "Fixed", value: 0, basedOn: "wage" });
+        addComponentRow({ name: "Leave Travel Allowance", type: "Fixed", value: 0, basedOn: "wage" });
+        addComponentRow({ name: "Fixed Allowance", type: "Fixed", value: 0, basedOn: "wage" });
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  function renderBreakdown(b) {
+    const rows = Object.entries(b.components)
+      .map(([name, amt]) => `<div class="summary-line"><span>${name}</span><span>₹${amt}</span></div>`)
+      .join("");
+    document.getElementById("salaryBreakdown").innerHTML = `
+      <h4>Breakdown</h4>
+      ${rows}
+      <div class="summary-line total"><span>Total Components</span><span>₹${b.totalComponents}</span></div>
+      <div class="summary-line"><span>PF Deduction</span><span>-₹${b.deductions.pf}</span></div>
+      <div class="summary-line"><span>Professional Tax</span><span>-₹${b.deductions.professionalTax}</span></div>
+      <div class="summary-line total"><span>Net Salary</span><span>₹${b.netSalary}</span></div>
+      ${b.isOverBudget ? '<div class="form-msg error">⚠ Components exceed the defined wage!</div>' : ""}
+    `;
+  }
+
+  document.getElementById("saveSalaryBtn").addEventListener("click", async () => {
+    const msg = document.getElementById("salaryMsg");
+    msg.textContent = "";
+    msg.className = "form-msg";
+
+    const components = [...document.querySelectorAll(".component-row")].map((row) => ({
+      name: row.querySelector(".c-name").value.trim(),
+      type: row.querySelector(".c-type").value,
+      value: parseFloat(row.querySelector(".c-value").value) || 0,
+      basedOn: row.querySelector(".c-basedon").value.trim() || "wage",
+    })).filter(c => c.name);
+
+    const payload = {
+      monthWage: parseFloat(document.getElementById("salMonthWage").value) || 0,
+      components,
+      pf: { type: document.getElementById("pfType").value, value: parseFloat(document.getElementById("pfValue").value) || 0, basedOn: "wage" },
+      professionalTax: { type: document.getElementById("ptType").value, value: parseFloat(document.getElementById("ptValue").value) || 0, basedOn: "wage" },
+    };
+
+    try {
+      const { breakdown } = await Api.setSalary(profileId, payload);
+      renderBreakdown(breakdown);
+      msg.textContent = "Salary structure saved.";
+      msg.classList.add("success");
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.classList.add("error");
+      if (err.data && err.data.breakdown) renderBreakdown(err.data.breakdown);
+    }
+  });
+
+  // ---- Security / change password ----
+  document.getElementById("pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("pwMsg");
+    msg.textContent = "";
+    msg.className = "form-msg";
+    try {
+      await Api.changePassword({
+        currentPassword: document.getElementById("curPw").value,
+        newPassword: document.getElementById("newPw").value,
+      });
+      msg.textContent = "Password updated.";
+      msg.classList.add("success");
+      e.target.reset();
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.classList.add("error");
+    }
+  });
+
+  loadProfile();
+</script>
+</body>
+</html>
